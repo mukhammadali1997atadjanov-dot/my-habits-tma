@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FOUNDERS</title>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mute:#5b6478;--line:#e3e8f2;--soft:#f2f6ff;--blue:#1557e6}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#000;font:15px/1.4 'Golos Text',system-ui,sans-serif}
+main{max-width:480px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top,0px)) 16px 110px}
+h1{font-size:22px;margin:0 0 16px}h2{font-size:17px;margin:24px 0 10px}
+.hero{background:linear-gradient(135deg,#0a2f9e,#1f7bff);color:#fff;border-radius:24px;padding:22px}
+.hero b{display:block;font-size:34px;margin:6px 0}
+.card{border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+small{display:block;color:var(--mute)}
+label{display:block;margin-top:12px;color:var(--mute)}
+input,select{display:block;width:100%;margin-top:4px;padding:13px;border:1px solid var(--line);border-radius:12px;font:16px 'Golos Text',system-ui,sans-serif;background:#fff;color:#000}
+button{font:700 14px 'Golos Text',system-ui,sans-serif;border:0;border-radius:14px;padding:14px;background:var(--blue);color:#fff;width:100%;margin-top:10px}
+button.alt{background:var(--soft);color:var(--blue)}button:disabled{opacity:.5}
+.chips,nav{display:flex;gap:6px}.chips{overflow-x:auto}.chips button{width:auto;white-space:nowrap;padding:9px 14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);padding:0 6px calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{background:none;color:var(--mute);padding:12px 0;font-size:12px}nav button.on{color:var(--blue)}
+.msg{position:fixed;left:16px;right:16px;bottom:90px;background:#0a2f9e;color:#fff;padding:14px;border-radius:14px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ВСТАВЬТЕ СВОИ ДАННЫЕ (ключ только anon / publishable, НЕ secret):
+const SUPABASE_URL = 'ВАШ_PROJECT_URL';
+const SUPABASE_KEY = 'ВАШ_ANON_KEY';
+
+const {useState,useEffect,useRef}=React, html=htm.bind(React.createElement);
+const ready=SUPABASE_URL.startsWith('https://')&&!SUPABASE_KEY.startsWith('ВАШ')&&!SUPABASE_KEY.startsWith('sb_secret');
+const db=ready?supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
+const ST={new:'Новый',confirmed:'Подтверждён',in_delivery:'В доставке',delivered:'Доставлен',cancelled:'Отменён'};
+const fmt=n=>Number(n||0).toLocaleString('ru-RU'), uzs=n=>fmt(n)+' UZS', uid=()=>crypto.randomUUID();
+const when=d=>new Date(d).toLocaleString('ru-RU',{timeZone:'Asia/Tashkent'});
+const today=()=>new Date().toLocaleDateString('sv',{timeZone:'Asia/Tashkent'});
+const run=async q=>{const {data,error}=await q;if(error)throw error;return data};
+
+const F=(label,name,type='text',extra={})=>html`<label>${label}<input name=${name} type=${type} required ...${extra}/></label>`;
+const Sel=(label,name,opts,value)=>html`<label>${label}<select name=${name} defaultValue=${value} required><option value="">Выберите</option>${opts.map(([v,t])=>html`<option key=${v} value=${v}>${t}</option>`)}</select></label>`;
+const Card=(key,title,...lines)=>html`<div className="card" key=${key}><b>${title}</b>${lines.map((l,i)=>html`<small key=${i}>${l}</small>`)}</div>`;
+
+// Форма: блокирует двойное нажатие; id не меняется, пока запись не сохранена
+function Form({onSave,button,say,reload,children}){
+  const [busy,setBusy]=useState(false), id=useRef(uid());
+  async function submit(e){
+    e.preventDefault();const form=e.target;setBusy(true);
+    try{await onSave(Object.fromEntries(new FormData(form)),id.current);form.reset();id.current=uid();say('Сохранено');await reload()}
+    catch(x){say(x.code==='23505'?'Такая запись уже есть. Проверьте список.':x.message);await reload()}
+    setBusy(false);
+  }
+  return html`<form onSubmit=${submit}>${children}<button disabled=${busy}>${busy?'Сохраняю…':button}</button></form>`;
+}
+
+function NewOrder({d,say,reload}){
+  const [rows,setRows]=useState([0]), [total,setTotal]=useState(0);
+  const calc=e=>{const f=new FormData(e.currentTarget);setTotal(rows.reduce((s,i)=>s+f.get('b'+i)*f.get('p'+i),0))};
+  const save=async(v,id)=>{
+    if(new Set(rows.map(i=>v['g'+i])).size<rows.length)throw new Error('Один товар выбран дважды. Объедините количество в одной строке.');
+    await run(db.rpc('create_order',{p_id:id,p_client:v.client,p_address:v.address,p_driver:v.driver||null,
+      p_items:rows.map(i=>({product_id:v['g'+i],bags:+v['b'+i],price_per_bag:+v['p'+i]}))}));
+    setRows([0]);setTotal(0);
+  };
+  return html`<div onInput=${e=>calc({currentTarget:e.target.form})}><${Form} onSave=${save} button="Создать заказ" say=${say} reload=${reload}>
+    ${Sel('Клиент','client',d.clients.map(c=>[c.id,c.name]))}
+    ${rows.map(i=>html`<div className="card" key=${i}>
+      ${Sel('Товар','g'+i,d.products.map(p=>[p.id,`${p.name}, ${p.package_weight_kg} кг (свободно ${p.stock_bags-p.reserved_bags})`]))}
+      ${F('Мешков','b'+i,'number',{min:1,step:1})}${F('Цена за мешок, UZS','p'+i,'number',{min:0,step:1})}</div>`)}
+    <button type="button" className="alt" onClick=${()=>setRows([...rows,rows.length])}>Добавить ещё товар</button>
+    ${F('Адрес доставки','address')}
+    <label>Водитель<select name="driver"><option value="">Назначить позже</option>${d.drivers.map(x=>html`<option key=${x.id} value=${x.id}>${x.full_name}</option>`)}</select></label>
+    <div className="card">Сумма: <b>${uzs(total)}</b><small>Оплату внесите в карточке заказа после создания</small></div>
+  <//></div>`;
+}
+
+function Order({o,d,say,reload}){
+  const act=async(fn,args)=>{try{await run(db.rpc(fn,args));say('Сохранено')}catch(x){say(x.message)}await reload()};
+  const next={new:'confirmed',confirmed:'in_delivery',in_delivery:'delivered'}[o.status];
+  const status=s=>(s!=='cancelled'||confirm(o.status==='in_delivery'?'Товар уже вернулся на склад? Отменить?':'Отменить заказ?'))&&act('set_order_status',{p_order:o.id,p_status:s});
+  return html`<details className="card"><summary><b>№${o.order_number} ${d.name(o.client_id)}</b><small>${ST[o.status]}, ${uzs(o.total_amount)}, долг ${uzs(o.debt_amount)}</small></summary>
+    <small>${when(o.created_at)}</small><small>${o.delivery_address}</small>
+    ${o.order_items.map(i=>html`<div key=${i.id}>${d.product(i.product_id)}: ${i.bags} × ${uzs(i.price_per_bag)}</div>`)}
+    ${next&&html`<label>Водитель<select value=${o.driver_id||''} onChange=${e=>e.target.value&&act('assign_driver',{p_order:o.id,p_driver:e.target.value})}><option value="">Не назначен</option>${d.drivers.map(x=>html`<option key=${x.id} value=${x.id}>${x.full_name}</option>`)}</select></label>
+      <button onClick=${()=>status(next)}>Перевести: ${ST[next]}</button><button className="alt" onClick=${()=>status('cancelled')}>Отменить заказ</button>`}
+    ${o.status!=='cancelled'&&html`<${Form} button="Записать" say=${say} reload=${reload} onSave=${async(v,id)=>{if(v.kind<0&&!v.note.trim())throw new Error('Укажите причину возврата');await run(db.rpc('add_payment',{p_id:id,p_order:o.id,p_amount:v.kind*v.amount,p_method:v.method,p_note:v.note||null}))}}>
+      ${Sel('Операция','kind',[[1,'Оплата'],[-1,'Возврат']],1)}${F('Сумма, UZS','amount','number',{min:1,step:1})}
+      ${Sel('Способ','method',[['cash','Наличные'],['card','Карта'],['transfer','Перевод']],'cash')}${F('Комментарий (для возврата обязателен)','note','text',{required:false})}<//>`}
+  </details>`;
+}
+
+function Finance({d,say,reload}){
+  const [p,setP]=useState('month'), [s,setS]=useState({});
+  useEffect(()=>{const t=today();const from={day:t,week:new Date(Date.parse(t)-6*864e5).toISOString().slice(0,10),month:t.slice(0,8)+'01',all:'2020-01-01'}[p];
+    run(db.rpc('finance_summary',{p_from:from,p_to:t})).then(r=>setS(r[0]),x=>say(x.message))},[p,d]);
+  return html`<div className="chips">${[['day','Сегодня'],['week','7 дней'],['month','Месяц'],['all','Всё время']].map(([k,t])=>html`<button key=${k} className=${p===k?'':'alt'} onClick=${()=>setP(k)}>${t}</button>`)}</div>
+    <div className="hero">Прибыль<b>${uzs(s.profit)}</b></div>
+    <div className="grid">${[['Доход',s.revenue],['Себестоимость',s.cost],['Расходы',s.expenses],['Получено оплат',s.payments_received],['Долги сейчас',s.client_debt]].map(([t,v])=>Card(t,uzs(v),t))}</div>
+    <h2>Новый расход</h2><${Form} button="Добавить расход" say=${say} reload=${reload} onSave=${(v,id)=>run(db.from('expenses').insert({id,category:v.category,amount:+v.amount}))}>${F('Категория','category')}${F('Сумма, UZS','amount','number',{min:1,step:1})}<//>`;
+}
+
+const HIST={'Всё':null,'Поступления':'stock_receipts','Заказы':'orders','Остатки':'stock_movements','Оплаты':'payments','Доставки':'orders'};
+const TN={stock_receipts:'Поступление',orders:'Заказ',stock_movements:'Движение склада',payments:'Оплата',order_items:'Позиция заказа',products:'Товар',clients:'Клиент',expenses:'Расход',profiles:'Пользователь'};
+const MV={receipt:'приход',reserve:'резерв',release:'снятие резерва',ship:'отгрузка',return:'возврат',adjust:'корректировка'};
+function History({d,say}){
+  const [f,setF]=useState('Всё'), [list,setList]=useState([]);
+  useEffect(()=>{let q=db.from('history').select('*').order('id',{ascending:false}).limit(100);
+    if(HIST[f])q=q.eq('table_name',HIST[f]);
+    if(f==='Доставки')q=q.in('new_data->>status',['in_delivery','delivered']);
+    run(q).then(l=>setList(f==='Доставки'?l.filter(h=>h.old_data?.status!==h.new_data?.status):l),x=>say(x.message))},[f,d]);
+  const text=n=>[n.order_number&&'№'+n.order_number,n.name||n.full_name||n.category,n.product_id&&d.product(n.product_id),MV[n.type],ST[n.status],n.bags&&n.bags+' меш.',n.stock_delta&&'остаток '+n.stock_delta,n.reserved_delta&&'резерв '+n.reserved_delta,(n.amount||n.total_amount)&&uzs(n.amount||n.total_amount),n.note].filter(Boolean).join(', ');
+  return html`<div className="chips">${Object.keys(HIST).map(k=>html`<button key=${k} className=${f===k?'':'alt'} onClick=${()=>setF(k)}>${k}</button>`)}</div>
+    ${list.map(h=>Card(h.id,(TN[h.table_name]||h.table_name)+({INSERT:': создано',UPDATE:': изменено',DELETE:': удалено'})[h.action],text(h.new_data||h.old_data),when(h.created_at)))}`;
+}
+
+function Owner({say}){
+  const [tab,setTab]=useState('Главная'), [d,setD]=useState(null);
+  async function reload(){try{
+    const [products,clients,orders,people]=await Promise.all([
+      run(db.from('products').select('*').order('name')),run(db.from('clients').select('*').order('name')),
+      run(db.from('orders').select('*,order_items(*)').order('created_at',{ascending:false})),
+      run(db.from('profiles').select('*').eq('role','driver'))]);
+    setD({products,clients,orders,people,drivers:people.filter(x=>x.is_active),
+      name:id=>clients.find(c=>c.id===id)?.name||'',
+      product:id=>{const p=products.find(p=>p.id===id);return p?`${p.name} ${p.package_weight_kg} кг`:''}});
+  }catch(x){say(x.message)}}
+  useEffect(()=>{reload();const f=()=>document.hidden||reload();document.addEventListener('visibilitychange',f);return()=>document.removeEventListener('visibilitychange',f)},[]);
+  if(!d)return html`<main>Загрузка…<button onClick=${reload}>Повторить</button></main>`;
+  const p={d,say,reload}, sum=f=>d.products.reduce((s,x)=>s+f(x),0);
+  const kg=sum(x=>Number(x.total_weight_kg)), res=sum(x=>x.reserved_bags*x.package_weight_kg);
+  const orders=list=>list.map(o=>html`<${Order} key=${o.id} o=${o} ...${p}/>`);
+  const receive=async(v,id)=>{
+    let g=d.products.find(x=>x.name.toLowerCase()===v.name.trim().toLowerCase()&&+x.package_weight_kg===+v.kg);
+    g=g||await run(db.from('products').insert({name:v.name.trim(),package_weight_kg:+v.kg}).select().single());
+    await run(db.rpc('receive_stock',{p_id:id,p_product:g.id,p_bags:+v.bags,p_price:+v.price,p_received_at:v.date+'T12:00:00+05:00'}));
+  };
+  const hero=html`<div className="hero">Остаток на складе<b>${fmt(kg/1000)} т</b>${fmt(kg)} кг, в резерве ${fmt(res)} кг</div>`;
+  const view={
+    'Главная':()=>html`${hero}<button onClick=${()=>setTab('Новый заказ')}>Создать заказ</button><h2>Последние заказы</h2>${orders(d.orders.slice(0,5))}`,
+    'Склад':()=>html`${hero}${d.products.map(x=>Card(x.id,`${x.name}, ${x.package_weight_kg} кг`,`${x.stock_bags} мешков = ${fmt(x.total_weight_kg)} кг = ${fmt(x.total_weight_kg/1000)} т`,`Резерв ${x.reserved_bags}, свободно ${x.stock_bags-x.reserved_bags}`))}
+      <h2>Новое поступление</h2><${Form} onSave=${receive} button="Добавить на склад" say=${say} reload=${reload}>${F('Название товара','name')}${F('Вес упаковки, кг','kg','number',{min:.001,step:.001})}${F('Мешков','bags','number',{min:1,step:1})}${F('Цена закупки за мешок, UZS','price','number',{min:0,step:1})}${F('Дата поступления','date','date',{defaultValue:today()})}<//>
+      <h2>Корректировка остатка</h2><${Form} button="Исправить остаток" say=${say} reload=${reload} onSave=${(v,id)=>run(db.rpc('adjust_stock',{p_id:id,p_product:v.product,p_delta:+v.delta,p_reason:v.reason}))}>${Sel('Товар','product',d.products.map(x=>[x.id,d.product(x.id)]))}${F('Изменение в мешках (минус = списание)','delta','number',{step:1})}${F('Причина','reason')}<//>`,
+    'Заказы':()=>html`<button onClick=${()=>setTab('Новый заказ')}>Создать заказ</button>${orders(d.orders)}`,
+    'Новый заказ':()=>html`<${NewOrder} ...${p}/>`,
+    'Финансы':()=>html`<${Finance} ...${p}/>`,
+    'Клиенты':()=>html`${d.clients.map(c=>{const list=d.orders.filter(o=>o.client_id===c.id);return html`<details className="card" key=${c.id}><summary><b>${c.name}</b><small>${c.phone}, ${c.address}</small><small>Долг: ${uzs(list.reduce((s,o)=>s+o.debt_amount,0))}</small></summary>${orders(list)}</details>`})}
+      <h2>Новый клиент</h2><${Form} button="Добавить клиента" say=${say} reload=${reload} onSave=${(v,id)=>run(db.from('clients').insert({id,...v}))}>${F('Имя или компания','name')}${F('Телефон','phone','tel')}${F('Адрес','address')}<//>`,
+    'Водители':()=>html`<div className="card">Новый аккаунт: Supabase → Authentication → Users → Add user. Затем впишите здесь имя и включите водителя.</div>
+      ${d.people.map(x=>html`<div className="card" key=${x.id}><small>${x.is_active?'Активен':'Отключён'}, создан ${when(x.created_at)}</small><${Form} button="Сохранить и включить" say=${say} reload=${reload} onSave=${v=>run(db.from('profiles').update({...v,is_active:true}).eq('id',x.id))}>${F('Имя','full_name','text',{defaultValue:x.full_name})}${F('Телефон','phone','tel',{defaultValue:x.phone||''})}<//>
+        ${x.is_active&&html`<button className="alt" onClick=${async()=>{try{await run(db.from('profiles').update({is_active:false}).eq('id',x.id))}catch(e){say(e.message)}reload()}}>Отключить</button>`}</div>`)}`,
+    'История':()=>html`<${History} ...${p}/>`,
+    'Ещё':()=>html`${['Клиенты','Водители','История'].map(t=>html`<button key=${t} className="alt" onClick=${()=>setTab(t)}>${t}</button>`)}<button onClick=${()=>db.auth.signOut()}>Выйти</button>`};
+  return html`<main><h1>${tab}</h1>${view[tab]()}</main><nav>${['Главная','Склад','Заказы','Финансы','Ещё'].map(t=>html`<button key=${t} className=${tab===t?'on':''} onClick=${()=>{setTab(t);reload()}}>${t}</button>`)}</nav>`;
+}
+
+function Driver({say}){
+  const [list,setList]=useState([]);
+  const reload=()=>run(db.rpc('driver_orders')).then(setList,x=>say(x.message));
+  useEffect(()=>{reload();const t=setInterval(reload,30000);return()=>clearInterval(t)},[]);
+  const done=async id=>{if(!confirm('Груз доставлен?'))return;try{await run(db.rpc('driver_complete_order',{p_order:id}))}catch(x){say(x.message)}reload()};
+  return html`<main><h1>Мои доставки</h1>${!list.length&&html`<p>Назначенных заказов нет.</p>`}
+    ${list.map(o=>html`<div className="card" key=${o.order_id}><b>№${o.order_number} ${o.client_name}</b><small>${ST[o.status]}</small><a href=${'tel:'+o.client_phone}>${o.client_phone}</a><div>${o.delivery_address}</div>
+      ${(o.items||[]).map((i,n)=>html`<small key=${n}>${i.product}: ${i.bags} меш., ${fmt(i.weight_kg)} кг</small>`)}
+      ${o.status==='in_delivery'&&html`<button onClick=${()=>done(o.order_id)}>Отметить доставленным</button>`}</div>`)}
+    <button className="alt" onClick=${reload}>Обновить</button><button className="alt" onClick=${()=>db.auth.signOut()}>Выйти</button></main>`;
+}
+
+function App(){
+  const [user,setUser]=useState(null), [me,setMe]=useState(null), [msg,setMsg]=useState('');
+  const timer=useRef();
+  const say=t=>{setMsg(t);clearTimeout(timer.current);timer.current=setTimeout(()=>setMsg(''),4000)};
+  useEffect(()=>{if(db)db.auth.onAuthStateChange((_,s)=>setUser(s?.user.id||null))},[]);
+  useEffect(()=>{setMe(null);if(user)run(db.from('profiles').select('*').eq('id',user).single()).then(setMe,x=>say(x.message))},[user]);
+  async function login(e){e.preventDefault();const v=Object.fromEntries(new FormData(e.target));const {error}=await db.auth.signInWithPassword(v);if(error)say('Не удалось войти: '+error.message)}
+  let page;
+  if(!ready)page=html`<main>Впишите Project URL и anon-ключ в начале файла index.html.</main>`;
+  else if(!user)page=html`<main><div className="hero"><b>FOUNDERS</b>Склад, заказы и финансы</div><form onSubmit=${login}>${F('Электронная почта','email','email')}${F('Пароль','password','password')}<button>Войти</button></form></main>`;
+  else if(!me||!me.is_active)page=html`<main>${me?'Аккаунт ещё не включён владельцем.':'Загрузка…'}<button onClick=${()=>db.auth.signOut()}>Выйти</button></main>`;
+  else page=me.role==='owner'?html`<${Owner} say=${say}/>`:html`<${Driver} say=${say}/>`;
+  return html`<${React.Fragment}>${page}${msg&&html`<div className="msg" role="status">${msg}</div>`}<//>`;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
+</script>
+</body>
+</html>
